@@ -58,7 +58,7 @@ def consume_password_use(code: str):
     return False, None
 
 
-def send_secret_telegram_result(participant_name: str, ranked_results: list) -> bool:
+def send_secret_telegram_result(participant_name: str, used_password: str, ranked_results: list) -> bool:
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
         return False
 
@@ -70,6 +70,7 @@ def send_secret_telegram_result(participant_name: str, ranked_results: list) -> 
     message_text = (
         "🔒 Secret test result\n"
         f"Name: {participant_name}\n"
+        f"Password used: {used_password}\n"
         f"Completed: {timestamp}\n\n"
         "Full ranked talents:\n"
         f"{full_ranked_text}"
@@ -1134,7 +1135,8 @@ def page_forced_ranking():
 
             if not st.session_state.get("telegram_result_sent", False):
                 participant = st.session_state.get("participant_name", "").strip() or "Unknown participant"
-                sent = send_secret_telegram_result(participant, ranked)
+                used_password = st.session_state.get("used_password", "N/A")
+                sent = send_secret_telegram_result(participant, used_password, ranked)
                 st.session_state.telegram_result_sent = sent
 
             # Домены
@@ -1179,6 +1181,8 @@ def page_results():
 
     if st.session_state.get("participant_name", "").strip():
         st.markdown(f"**Участник:** {st.session_state['participant_name']}")
+    if st.session_state.get("used_password", "").strip():
+        st.markdown(f"**Использованный пароль:** `{st.session_state['used_password']}`")
     st.markdown('<div class="main-title">Ваши результаты</div>', unsafe_allow_html=True)
     st.markdown(f'<div class="subtitle">Ваш ведущий домен: {DOMAIN_ICONS[top_domain]} {top_domain}</div>', unsafe_allow_html=True)
 
@@ -1292,6 +1296,9 @@ def page_results():
             icon = domain_color_map.get(row["Домен"], "⚪")
             st.markdown(f"`#{row['Ранг']:02d}` {icon} **{row['Талант']}**")
 
+    st.markdown("---")
+    st.info("If you want a comprehensive described report reach me in telegram.")
+
 
 
 # ─────────────────────────────────────────────────────────────
@@ -1306,6 +1313,8 @@ def main():
         st.session_state.authenticated = False
     if "auth_attempts" not in st.session_state:
         st.session_state.auth_attempts = 0
+    if "used_password" not in st.session_state:
+        st.session_state.used_password = ""
 
     if not st.session_state.authenticated:
         st.title("🔐 CliftonStrengths Assessment Copy")
@@ -1326,12 +1335,14 @@ def main():
                     success, _ = consume_password_use(password)
                     if success:
                         st.session_state.authenticated = True
+                        st.session_state.used_password = password
                         st.success("✅ Доступ разрешён! Перезагрузка...")
                         st.rerun()
                     else:
                         st.error("❌ Этот код больше не действителен.")
             elif PASSWORD and password == PASSWORD:
                 st.session_state.authenticated = True
+                st.session_state.used_password = password
                 st.success("✅ Доступ разрешён! Перезагрузка...")
                 st.rerun()
             else:
