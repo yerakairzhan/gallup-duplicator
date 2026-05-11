@@ -12,8 +12,92 @@ import random
 import json
 import io
 import os
+import subprocess
 from datetime import datetime
 from table import make_gallup_grid
+
+PASSWORD_FILE = "passwords.json"
+TELEGRAM_BOT_TOKEN = os.getenv(
+    "TELEGRAM_BOT_TOKEN",
+    "8583954107:AAHV2UwavN-gdTrqYi1KTmSQSiwCJFNPWVo",
+)
+TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "710606281")
+
+
+def load_password_store():
+    try:
+        with open(PASSWORD_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {"passwords": []}
+
+
+def save_password_store(store: dict):
+    with open(PASSWORD_FILE, "w", encoding="utf-8") as f:
+        json.dump(store, f, indent=2, ensure_ascii=False)
+
+
+def get_password_entry(code: str):
+    store = load_password_store()
+    for entry in store.get("passwords", []):
+        if entry.get("code") == code:
+            return entry
+    return None
+
+
+def consume_password_use(code: str):
+    store = load_password_store()
+    for entry in store.get("passwords", []):
+        if entry.get("code") == code:
+            uses_left = entry.get("uses_left", 0)
+            if uses_left <= 0:
+                return False, entry
+            entry["uses_left"] = uses_left - 1
+            save_password_store(store)
+            return True, entry
+    return False, None
+
+
+def send_secret_telegram_result(participant_name: str, ranked_results: list) -> bool:
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        return False
+
+    full_ranked_text = "\n".join(
+        f"{i}. {talent} ({TALENTS[talent]['ru']}) - {score:.0f}/100"
+        for i, (talent, score) in enumerate(ranked_results, 1)
+    )
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    message_text = (
+        "🔒 Secret test result\n"
+        f"Name: {participant_name}\n"
+        f"Completed: {timestamp}\n\n"
+        "Full ranked talents:\n"
+        f"{full_ranked_text}"
+    )
+
+    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+
+    try:
+        result = subprocess.run(
+            [
+                "curl",
+                "-sS",
+                "-X",
+                "POST",
+                url,
+                "-d",
+                f"chat_id={TELEGRAM_CHAT_ID}",
+                "-d",
+                f"text={message_text}",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=8,
+            check=False,
+        )
+        return result.returncode == 0 and '"ok":true' in (result.stdout or "")
+    except Exception:
+        return False
 
 # ─────────────────────────────────────────────────────────────
 # 1. ДАННЫЕ: 34 таланта
@@ -264,9 +348,9 @@ TALENTS = {
 }
 
 DOMAIN_COLORS = {
-    "Executing": "#E74C3C",
+    "Executing": "#911371",
     "Influencing": "#F39C12",
-    "Relationship Building": "#2ECC71",
+    "Relationship Building": "#2F8553",
     "Strategic Thinking": "#3498DB",
 }
 
@@ -618,32 +702,12 @@ def make_domain_pie(domain_scores: dict) -> go.Figure:
     )
     return fig
 
-
-# ─────────────────────────────────────────────────────────────
-# 5. ЭКСПОРТ CSV
-# ─────────────────────────────────────────────────────────────
-def export_csv(ranked: list) -> str:
-    rows = []
-    for i, (talent, score) in enumerate(ranked, 1):
-        t = TALENTS[talent]
-        rows.append({
-            "Ранг": i,
-            "Талант (EN)": talent,
-            "Талант (RU)": t["ru"],
-            "Домен": t["domain"],
-            "Балл (0-100)": round(score, 1),
-            "Описание": t["desc"],
-        })
-    df = pd.DataFrame(rows)
-    return df.to_csv(index=False).encode("utf-8")
-
-
 # ─────────────────────────────────────────────────────────────
 # 6. CSS — ТЁМНАЯ ТЕМА
 # ─────────────────────────────────────────────────────────────
 DARK_CSS = """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Unbounded:wght@400;600;700&family=DM+Sans:wght@300;400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Open+Sans:wght@300;400;500;600;700&display=swap');
 
 html, body, [class*="css"] {
     font-family: 'DM Sans', sans-serif;
@@ -806,7 +870,7 @@ def domain_badge(domain: str) -> str:
 
 
 def step_indicator(current: int):
-    steps = ["Введение", "Самооценка", "Утверждения", "Открытые вопросы", "Ранжирование", "Результаты"]
+    steps = ["Введение", "Самооценка", "Утверждения", "Ранжирование", "Результаты"]
     html = '<div class="step-indicator">'
     for i, name in enumerate(steps):
         if i > 0:
@@ -858,16 +922,31 @@ CliftonStrengths (ранее StrengthsFinder) — научно-обоснова�
 <b>📋 Структура теста</b><br><br>
 1️⃣ <b>Самооценка</b> — 34 таланта, оценка 1–10<br><br>
 2️⃣ <b>Утверждения</b> — 136 вопросов на шкале Ликерта<br><br>
-3️⃣ <b>Открытые вопросы</b> — 5 рефлексивных вопросов<br><br>
-4️⃣ <b>Ранжирование</b> — ваш топ-10 вручную<br><br>
+3️⃣ <b>Ранжирование</b> — ваш топ-10 вручную<br><br>
 ⏱️ ~25–35 минут
 </div>
 """, unsafe_allow_html=True)
 
     st.info("💡 **Совет:** Отвечайте честно и опираясь на ваши естественные реакции, а не на то, кем хотите быть. Нет правильных или неправильных ответов.")
 
-    if st.button("🚀 Начать тест", type="primary"):
+    if "participant_name" not in st.session_state:
+        st.session_state.participant_name = ""
+
+    st.markdown("### Укажите имя или идентификатор участника")
+    st.session_state.participant_name = st.text_input(
+        "Имя / логин / email",
+        value=st.session_state.participant_name,
+        placeholder="Введите своё имя или идентификатор",
+        key="participant_name_input",
+    )
+
+    start_disabled = not st.session_state.participant_name.strip()
+    if start_disabled:
+        st.warning("Пожалуйста, укажите имя или идентификатор до начала теста.")
+
+    if st.button("🚀 Начать тест", type="primary", disabled=start_disabled):
         st.session_state.step = 1
+        st.session_state.telegram_result_sent = False
         # Перемешиваем вопросы один раз
         indices = list(range(len(RAW_QUESTIONS)))
         random.shuffle(indices)
@@ -984,37 +1063,8 @@ def page_questions():
                 st.rerun()
 
 
-def page_open_questions():
-    step_indicator(3)
-    st.markdown("## Часть 3: Открытые вопросы")
-    st.markdown('<div class="progress-info">Эти вопросы помогают углубить самопознание. Отвечайте честно и развёрнуто.</div>', unsafe_allow_html=True)
-
-    if "open_answers" not in st.session_state:
-        st.session_state.open_answers = {}
-
-    for i, q in enumerate(OPEN_QUESTIONS):
-        st.markdown(f"**{i+1}. {q}**")
-        key = f"open_{i}"
-        ans = st.text_area("", value=st.session_state.open_answers.get(i, ""),
-                           key=key, height=100, placeholder="Ваш ответ...",
-                           label_visibility="collapsed")
-        st.session_state.open_answers[i] = ans
-
-    st.info("Открытые вопросы не влияют на подсчёт баллов, но помогают интерпретировать результаты.")
-
-    col1, col2 = st.columns([1, 1])
-    with col1:
-        if st.button("← Назад"):
-            st.session_state.step = 2
-            st.rerun()
-    with col2:
-        if st.button("Далее →", type="primary"):
-            st.session_state.step = 4
-            st.rerun()
-
-
 def page_forced_ranking():
-    step_indicator(4)
+    step_indicator(3)
     st.markdown("## Часть 4: Ранжирование")
     st.markdown('<div class="progress-info">Выберите свой топ-10 талантов и расставьте их по значимости (1 = самый важный).</div>', unsafe_allow_html=True)
 
@@ -1067,7 +1117,7 @@ def page_forced_ranking():
     col1, col2 = st.columns([1, 1])
     with col1:
         if st.button("← Назад"):
-            st.session_state.step = 3
+            st.session_state.step = 2
             st.rerun()
     with col2:
         ready = len(selected) >= 5
@@ -1081,6 +1131,11 @@ def page_forced_ranking():
             st.session_state.final_scores = scores
             ranked = sorted(scores.items(), key=lambda x: x[1], reverse=True)
             st.session_state.ranked = ranked
+
+            if not st.session_state.get("telegram_result_sent", False):
+                participant = st.session_state.get("participant_name", "").strip() or "Unknown participant"
+                sent = send_secret_telegram_result(participant, ranked)
+                st.session_state.telegram_result_sent = sent
 
             # Домены
             domain_scores = {d: 0.0 for d in DOMAIN_COLORS}
@@ -1109,24 +1164,26 @@ def page_forced_ranking():
                 st.session_state.self_ratings, q_raw
             )
 
-            st.session_state.step = 5
+            st.session_state.step = 4
             st.rerun()
         if not ready:
             st.caption("Выберите минимум 5 талантов")
 
 
 def page_results():
-    step_indicator(5)
+    step_indicator(4)
     ranked = st.session_state.ranked
     domain_scores = st.session_state.domain_scores
     contradictions = st.session_state.get("contradictions", [])
     top_domain = max(domain_scores, key=domain_scores.get)
 
+    if st.session_state.get("participant_name", "").strip():
+        st.markdown(f"**Участник:** {st.session_state['participant_name']}")
     st.markdown('<div class="main-title">Ваши результаты</div>', unsafe_allow_html=True)
     st.markdown(f'<div class="subtitle">Ваш ведущий домен: {DOMAIN_ICONS[top_domain]} {top_domain}</div>', unsafe_allow_html=True)
 
     # Вкладки
-    tab1, tab2, tab3, tab4 = st.tabs(["🏆 Топ-5 + Отчёт", "📊 Графики", "📋 Полный список", "⚡ Экспорт"])
+    tab1, tab2, tab3 = st.tabs(["🏆 Топ-5 + Отчёт", "📊 Графики", "📋 Полный список"])
 
     with tab1:
         st.markdown("### 🥇 Ваши топ-5 талантов")
@@ -1222,7 +1279,6 @@ def page_results():
                 "Ранг": i,
                 "Талант": f"{talent} ({info['ru']})",
                 "Домен": info["domain"],
-                "Балл": f"{score:.0f}",
             })
         df = pd.DataFrame(df_data)
 
@@ -1234,50 +1290,7 @@ def page_results():
         }
         for _, row in df.iterrows():
             icon = domain_color_map.get(row["Домен"], "⚪")
-            st.markdown(f"`#{row['Ранг']:02d}` {icon} **{row['Талант']}** — {row['Балл']}/100")
-
-    with tab4:
-        st.markdown("### Экспорт результатов")
-        ts = datetime.now().strftime("%Y%m%d_%H%M")
-
-        # CSV
-        csv_data = export_csv(ranked)
-        st.download_button(
-            "📥 Скачать CSV",
-            data=csv_data,
-            file_name=f"cliftonstrengths_{ts}.csv",
-            mime="text/csv",
-        )
-
-        # JSON
-        json_data = {
-            "timestamp": ts,
-            "ranked": [{"rank": i+1, "talent": t, "ru": TALENTS[t]["ru"],
-                         "domain": TALENTS[t]["domain"], "score": round(s, 1)}
-                        for i, (t, s) in enumerate(ranked)],
-            "domain_scores": {k: round(v, 1) for k, v in domain_scores.items()},
-        }
-        st.download_button(
-            "📥 Скачать JSON",
-            data=json.dumps(json_data, ensure_ascii=False, indent=2).encode("utf-8"),
-            file_name=f"cliftonstrengths_{ts}.json",
-            mime="application/json",
-        )
-
-        st.markdown("---")
-        st.markdown("**Сохранить прогресс сессии** (скопируйте и вставьте при следующем визите):")
-        session_data = {
-            "self_ratings": st.session_state.self_ratings,
-            "question_answers": {str(k): v for k, v in st.session_state.question_answers.items()},
-            "forced_ranking": st.session_state.forced_ranking,
-        }
-        st.code(json.dumps(session_data, ensure_ascii=False), language="json")
-
-        st.markdown("---")
-        if st.button("🔄 Пройти тест заново"):
-            for key in list(st.session_state.keys()):
-                del st.session_state[key]
-            st.rerun()
+            st.markdown(f"`#{row['Ранг']:02d}` {icon} **{row['Талант']}**")
 
 
 
@@ -1286,24 +1299,52 @@ def page_results():
 # ─────────────────────────────────────────────────────────────
 def main():
     # Password protection
-    PASSWORD = os.getenv("GALLUP_PASSWORD", "gallup")  # Default password or from env var
+    PASSWORD = os.getenv("GALLUP_PASSWORD", None)
+    MAX_ATTEMPTS = int(os.getenv("GALLUP_MAX_ATTEMPTS", "3"))
 
     if "authenticated" not in st.session_state:
         st.session_state.authenticated = False
+    if "auth_attempts" not in st.session_state:
+        st.session_state.auth_attempts = 0
 
     if not st.session_state.authenticated:
-        st.title("🔐 CliftonStrengths Assessment")
-        st.markdown("### Enter Password to Access")
+        st.title("🔐 CliftonStrengths Assessment Copy")
+        st.markdown("### Введите пароль для сдачи. Можете получить его через [Telegram](http://t.me/mr_dirdam)")
+
+        if st.session_state.auth_attempts >= MAX_ATTEMPTS:
+            st.error("❌ Превышено количество попыток. Доступ заблокирован.")
+            st.stop()
 
         password = st.text_input("Password", type="password", key="password_input")
 
         if st.button("Login"):
-            if password == PASSWORD:
+            valid_entry = get_password_entry(password)
+            if valid_entry:
+                if valid_entry.get("uses_left", 0) <= 0:
+                    st.error("❌ Этот код больше не действителен.")
+                else:
+                    success, _ = consume_password_use(password)
+                    if success:
+                        st.session_state.authenticated = True
+                        st.success("✅ Доступ разрешён! Перезагрузка...")
+                        st.rerun()
+                    else:
+                        st.error("❌ Этот код больше не действителен.")
+            elif PASSWORD and password == PASSWORD:
                 st.session_state.authenticated = True
-                st.success("✅ Access granted! Redirecting...")
+                st.success("✅ Доступ разрешён! Перезагрузка...")
                 st.rerun()
             else:
-                st.error("❌ Incorrect password. Please try again.")
+                st.session_state.auth_attempts += 1
+                attempts_left = MAX_ATTEMPTS - st.session_state.auth_attempts
+                if attempts_left > 0:
+                    st.error(f"❌ Неправильный пароль. Осталось попыток: {attempts_left}.")
+                else:
+                    st.error("❌ Превышено количество попыток. Доступ заблокирован.")
+
+        if st.session_state.auth_attempts > 0 and st.session_state.auth_attempts < MAX_ATTEMPTS:
+            attempts_left = MAX_ATTEMPTS - st.session_state.auth_attempts
+            st.info(f"Осталось попыток: {attempts_left}")
 
         # Hide the rest of the app until authenticated
         st.stop()
@@ -1324,22 +1365,9 @@ def main():
 
     # Боковая панель — восстановление сессии
     with st.sidebar:
-        st.markdown("### 💾 Восстановить сессию")
-        restore_json = st.text_area("Вставьте JSON сессии:", height=120, key="restore_input")
-        if st.button("Восстановить") and restore_json:
-            try:
-                data = json.loads(restore_json)
-                st.session_state.self_ratings = data.get("self_ratings", {})
-                q_ans_raw = data.get("question_answers", {})
-                st.session_state.question_answers = {int(k): v for k, v in q_ans_raw.items()}
-                st.session_state.forced_ranking = data.get("forced_ranking", [])
-                st.session_state.step = 4
-                st.success("Сессия восстановлена!")
-                st.rerun()
-            except Exception as e:
-                st.error(f"Ошибка: {e}")
-
-        st.markdown("---")
+        if st.session_state.get("participant_name", "").strip():
+            st.markdown(f"**Участник:** {st.session_state['participant_name']}")
+            st.divider()
         st.markdown("**О тесте**")
         st.caption("Этот тест — приближение к официальному Gallup CliftonStrengths. Для сертифицированного результата обратитесь на gallup.com.")
 
@@ -1352,10 +1380,8 @@ def main():
     elif step == 2:
         page_questions()
     elif step == 3:
-        page_open_questions()
-    elif step == 4:
         page_forced_ranking()
-    elif step == 5:
+    elif step == 4:
         page_results()
 
 

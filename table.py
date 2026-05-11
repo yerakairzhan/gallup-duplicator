@@ -17,24 +17,24 @@ def make_gallup_grid(ranked: list, talents_dict) -> str:
     ]
 
     domain_header_colors = {
-        "Executing": "#7B2D8B",
-        "Influencing": "#E07B2A",
-        "Relationship Building": "#1F6BB5",
-        "Strategic Thinking": "#2CA58D",
+        "Executing": "#7b2481",
+        "Influencing": "#e97200",
+        "Relationship Building": "#0070cd",
+        "Strategic Thinking": "#00945d",
     }
 
     domain_light_bg = {
-        "Executing": "#EEE5F3",
-        "Influencing": "#F7EBDD",
-        "Relationship Building": "#E4EDF7",
-        "Strategic Thinking": "#E3F2EE",
+        "Executing": "#ebdcec",
+        "Influencing": "#fcead9",
+        "Relationship Building": "#e0e8f5",
+        "Strategic Thinking": "#d7eee5",
     }
 
     domain_dark_bg = {
-        "Executing": "#7B2D8B",
-        "Influencing": "#E07B2A",
-        "Relationship Building": "#1F6BB5",
-        "Strategic Thinking": "#2CA58D",
+        "Executing": "#7b2481",
+        "Influencing": "#e97200",
+        "Relationship Building": "#0070cd",
+        "Strategic Thinking": "#00945d",
     }
 
     html = """
@@ -42,7 +42,7 @@ def make_gallup_grid(ranked: list, talents_dict) -> str:
 <html>
 <head>
 <meta charset="UTF-8">
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700;800&family=Unbounded:wght@500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@300;400;500;600;700&display=swap">
 <style>
 body {
     margin: 0;
